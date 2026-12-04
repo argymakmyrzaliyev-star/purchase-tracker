@@ -107,7 +107,7 @@ After verify, the same job builds the image and runs its prod profile locally ag
 
 Observed in the development workspace: `mvn -B -ntp verify` passed **130 tests, 0 failures, 0 errors, 0 skipped**, using Java 21 and PostgreSQL 16. The packaged JAR with the prod profile returned health **200 {"status":"UP"}**, and env/heapdump/metrics **404**. Starting without `CSS_JWT_SECRET` failed as intended; the runtime logs contained none of the generated secret values.
 
-GitHub Actions: the exact run link is added after the branch workflow finishes. A CI container run is evidence on the runner, **not a claim that Docker was run on your laptop**. Execute the Windows container command before final hand-in. The freeze gate is local container health 200 plus green Actions.
+**Green GitHub Actions:** [verify run 47370258573](https://github.com/argymakmyrzaliyev-star/purchase-tracker/actions/runs/47370258573), implementation commit `5cbc0cf80f0b835c6761022f45bdfa7ce80e6a42`. The job passed all 130 tests, built the Docker image and verified the running non-root prod container: health 200, env/heapdump/metrics 404. A CI container run is evidence on the runner, **not a claim that Docker was run on your laptop**. Execute the Windows container command before final hand-in. The freeze gate is local container health 200 plus green Actions.
 
 ## Tests and retained contracts
 
