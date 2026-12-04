@@ -5,3 +5,8 @@ target/
 .idea/
 *.iml
 .DS_Store
+*.log
+*.pem
+*.key
+*.p12
+*.jks

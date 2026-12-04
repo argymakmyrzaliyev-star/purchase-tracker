@@ -29,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(classes = Application.class)
 @ActiveProfiles({"dev", "test"})
 class PurchaseJdbcIntegrationTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private BudgetCheck budget;
     @Autowired
     private PurchaseService service;
     @Autowired
@@ -61,12 +63,13 @@ class PurchaseJdbcIntegrationTest {
 
     @Test
     @WithMockUser(roles = "APPROVER")
-    void approvalPersistsAndCannotBeRepeated() {
+    void approvalPersistsAndRepeatedApprovalSkipsBudget() {
         var draft = service.register(PurchaseId.newId(), "PR-SENIOR", "Laptop");
         var approved = service.approve(draft.id(), "approver");
         assertEquals(PurchaseStatus.APPROVED, approved.status());
         assertEquals(approved, service.require(draft.id()));
-        assertThrows(InvalidTransition.class, () -> service.approve(draft.id(), "approver"));
+        assertEquals(approved, service.approve(draft.id(), "approver"));
+        org.mockito.Mockito.verify(budget, org.mockito.Mockito.times(1)).check(draft.id());
         assertEquals(approved, service.require(draft.id()));
     }
 

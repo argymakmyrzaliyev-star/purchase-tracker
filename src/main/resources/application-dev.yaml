@@ -11,7 +11,7 @@ app:
   jwt:
     secret: ${CSS_JWT_SECRET}
   downstream:
-    base-url: http://localhost:9090
+    base-url: ${APP_DOWNSTREAM_BASEURL:http://localhost:9090}
     timeout: 2s
 
 server:

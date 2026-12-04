@@ -97,10 +97,23 @@ public class ApiErrors {
         return error(HttpStatus.CONFLICT, "INVALID_TRANSITION", ex.getMessage(), correlationId(request));
     }
 
+    @ExceptionHandler(kz.narxoz.purchase.domain.DownstreamUnavailable.class)
+    ResponseEntity<ApiError> downstreamUnavailable(HttpServletRequest request) {
+        LOG.info("downstream unavailable");
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM", "downstream unavailable", correlationId(request));
+    }
+
+    @ExceptionHandler(kz.narxoz.purchase.domain.DownstreamRejected.class)
+    ResponseEntity<ApiError> downstreamRejected(HttpServletRequest request) {
+        LOG.info("downstream rejected the request");
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, "DOWNSTREAM_REJECTED",
+                "downstream rejected the request", correlationId(request));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
         String id = correlationId(request);
-        LOG.error("Unexpected API error, correlationId={}", id, ex);
+        LOG.error("Unexpected API error, correlationId={}", id);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL", "unexpected error", id);
     }
 

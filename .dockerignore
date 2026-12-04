@@ -1,0 +1,15 @@
+target
+**/target
+.git
+.github
+.idea
+.env
+.env.*
+*.md
+scripts
+*.log
+*.pem
+*.key
+*.p12
+*.jks
+src/test

@@ -13,4 +13,7 @@ public interface PurchaseRepository {
     Optional<PurchaseRequest> find(PurchaseKey businessKey);
 
     Optional<PurchaseRequest> findById(PurchaseId id);
+
+    /** Must be called inside the approval transaction to serialize status changes. */
+    Optional<PurchaseRequest> findByIdForUpdate(PurchaseId id);
 }

@@ -9,10 +9,21 @@ function New-Secret {
 }
 function Check-Exit($Message) { if ($LASTEXITCODE -ne 0) { throw $Message } }
 $env:CSS_JWT_SECRET = New-Secret
-$env:CSS_REQUESTER_PASSWORD = New-Secret
-$env:CSS_APPROVER_PASSWORD = New-Secret
+function Read-PrivatePassword($Prompt) {
+    $secure = Read-Host $Prompt -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure.Dispose() }
+}
+$env:CSS_REQUESTER_PASSWORD = Read-PrivatePassword 'Requester password (16+ characters)'
+$env:CSS_APPROVER_PASSWORD = Read-PrivatePassword 'Approver password (16+, different)'
+if ($env:CSS_REQUESTER_PASSWORD.Length -lt 16 -or $env:CSS_APPROVER_PASSWORD.Length -lt 16 -or
+    $env:CSS_REQUESTER_PASSWORD -eq $env:CSS_APPROVER_PASSWORD) {
+    throw 'Use two distinct passwords of at least 16 characters.'
+}
 $env:SPRING_DATASOURCE_PASSWORD = New-Secret
 $env:CSS_DB_PASSWORD = $env:SPRING_DATASOURCE_PASSWORD
+$env:POSTGRES_PASSWORD = $env:CSS_DB_PASSWORD
 $env:SPRING_DATASOURCE_USERNAME = 'css'
 $env:SPRING_DATASOURCE_URL = "jdbc:postgresql://127.0.0.1:$DatabasePort/css"
 $env:SPRING_PROFILES_ACTIVE = 'dev'
@@ -29,7 +40,7 @@ if ($names -contains $container) {
         throw "Database must be bound only to 127.0.0.1:$DatabasePort. Current mapping: $mapping"
     }
 } else {
-    docker run -d --name $container -e POSTGRES_DB=css -e POSTGRES_USER=css -e "POSTGRES_PASSWORD=$env:SPRING_DATASOURCE_PASSWORD" -p "127.0.0.1:${DatabasePort}:5432" -v purchase-tracker-demo-data:/var/lib/postgresql/data postgres:16-alpine | Out-Null
+    docker run -d --name $container -e POSTGRES_DB=css -e POSTGRES_USER=css -e POSTGRES_PASSWORD -p "127.0.0.1:${DatabasePort}:5432" -v purchase-tracker-demo-data:/var/lib/postgresql/data postgres:16-alpine | Out-Null
     Check-Exit 'Database port is unavailable. Retry with -DatabasePort and a free port.'
 }
 $ready = $false
@@ -43,9 +54,7 @@ if (-not $ready) { throw 'Database did not become ready.' }
 "ALTER ROLE css PASSWORD '$env:SPRING_DATASOURCE_PASSWORD';" | docker exec -i $container psql -U css -d css -v ON_ERROR_STOP=1 | Out-Null
 Check-Exit 'Cannot rotate the local database password.'
 Write-Host 'Local demo: http://localhost:8080/'
-Write-Host "requester password: $env:CSS_REQUESTER_PASSWORD"
-Write-Host "approver password:  $env:CSS_APPROVER_PASSWORD"
-Write-Host 'Passwords and signing key change on every launcher run. Keep this terminal private.'
+Write-Host 'Use the passwords you entered. Secrets are not printed. Approval requires the configured budget service.'
 if ($Verify) {
     mvn verify
     Check-Exit 'Verification failed.'

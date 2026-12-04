@@ -1,214 +1,154 @@
-# Purchase Tracker — Lab 5
+# Purchase Tracker — CSS-3008 Lab 6
 
-Purchase requests move from drafting through approval to ordering. Lab 5 adds a two-role approval workflow to the Lab 4 REST API. The request desk runs in the same Spring Boot process as the API.
+Continuation of `lab-5` in the same semester repository. One Spring Boot servlet application, Java 21, PostgreSQL 16, one `purchase_request` table and the existing REQUESTER / APPROVER roles. No new API endpoint, table, deployment, image registry or public host is introduced.
 
-## Requirements
+## Downstream
 
-- JDK 21 and Maven 3.9 or later.
-- PostgreSQL 16 (the provided Compose file starts only the database).
-- Docker with Compose for the commands below, or an existing local PostgreSQL installation.
-- Run commands from the folder containing `pom.xml`.
+Approval requires **POST `/budget/check` before DRAFT becomes APPROVED**. The configured budget system receives only `{"purchaseId":"<uuid>"}` and the request's `X-Correlation-Id`; no title, username, password or bearer token is forwarded. Its contract is a **non-reserving eligibility check**: any 2xx means the purchase is eligible. The existing product has no price/amount column, so the budget system resolves the UUID itself. This project does not fabricate a real budget service.
 
-## Quick start
+**A timeout fails approval: HTTP 503 `DOWNSTREAM`; the database row remains DRAFT.**
 
-On the Lab 5 branch, start the classroom database or use your local PostgreSQL instance.
+| Budget system result | API result | Committed purchase status | POST attempts per request |
+| --- | --- | --- | --- |
+| 2xx | 200, purchase response | APPROVED | 1 |
+| Timeout / connection failure / 429 / 5xx | 503 `DOWNSTREAM`, `downstream unavailable` | DRAFT | 1 |
+| Other 4xx | 422 `DOWNSTREAM_REJECTED`, `downstream rejected the request` | DRAFT | 1 |
+| Redirect / unexpected non-2xx | 503 `DOWNSTREAM` | DRAFT | 1; redirect not followed |
+| Purchase is already APPROVED | 200, existing purchase | APPROVED | 0 |
+| Purchase is ORDERED | 409 `INVALID_TRANSITION` | ORDERED | 0 |
 
-```sh
+`@Transactional` wraps a parameterized `SELECT ... FOR UPDATE`, status validation, the required check and the original conditional UPDATE. Concurrent approvals of the same UUID serialize at the database row: after the first commits, the second returns APPROVED without another budget call. A failed check throws an unchecked domain exception and rolls back. The lock lasts through the bounded HTTP call; requests for different rows can proceed independently. This is not a distributed transaction: if the remote API were changed to reserve funds, durable idempotency/reconciliation would be required. No such reservation is claimed here.
+
+There is **no read to retry**. There is no POST retry loop, retry annotation or retry library. A later explicit approval of a still-DRAFT row may check eligibility again.
+
+`BudgetCheck` is a plain Java domain port. `HttpBudgetCheck` is its HTTP adapter. `DownstreamUnavailable` and `DownstreamRejected` extend `RuntimeException` and import no Spring code. The Lab 4 persistence port remains. Lab 5 contained client configuration but no budget interface, so the narrow check port is introduced here.
+
+`DownstreamClientConfiguration.downstream` uses Boot's injected `RestClient.Builder` and `DownstreamProperties(baseUrl, timeout)`. Both connect and read timeouts use that one Duration. Dev YAML remains `timeout: 2s`; only the real-socket timeout test uses 200ms. URI configuration rejects embedded credentials, queries, fragments and non-HTTP(S) schemes. The URL is operator configuration, never user input.
+
+## Run locally on Windows
+
+Requirements: JDK 21 (a full JDK), Maven 3.9+, Docker Desktop and the existing classroom database. Run from the directory containing `pom.xml`.
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\start-demo.ps1 -Verify
 ```
 
-Open the [request desk](http://localhost:8080/) to sign in. The same server hosts [Swagger UI](http://localhost:8080/swagger-ui.html), [OpenAPI JSON](http://localhost:8080/v3/api-docs), or [health](http://localhost:8080/actuator/health). The server stays running until you stop it. Stop the Compose database with `docker compose stop`. The named volume retains its data.
+The launcher asks for two distinct passwords of at least 16 characters using masked prompts. Remember those passwords: it does not print or save them. It generates a random database password and JWT signing key in process environment variables. It reuses the existing demo database container/volume, rotates its database password and binds the database to `127.0.0.1:15432`. Stop the previous application before running the launcher. Pass `-DatabasePort 15433` only if the existing container has that matching loopback mapping.
 
-## Local security and startup
+Open http://localhost:8080/ and sign in as `requester` or `approver` using the password you entered. Tokens never appear in the page and are not put in localStorage/sessionStorage. The page clears the password input after submitting it. Credentials still travel to the login API, and the browser necessarily receives its short-lived access token; hiding it in the interface does not make it inaccessible to the browser owner.
 
-The Windows launcher uses the existing `purchase-tracker-demo-db` container on
-127.0.0.1:15432. It preserves purchases, rotates the local database password, and
-generates new random passwords and a signing key on each run. Stop the previous
-application before running it. The dev web server binds to 127.0.0.1 only.
-Passwords appear only in the local terminal, never on the web page. Do not record
-or share that terminal while demonstrating. Close the launcher when finished.
-For another port, pass `-DatabasePort 15433`; an existing container must already
-have that exact loopback-only mapping.
+By default, the required budget API is expected at `http://localhost:9090/budget/check`. To use an existing approved budget test system, set `APP_DOWNSTREAM_BASEURL` before launching. **Without a running budget system, approval correctly returns 503 and leaves DRAFT.** Tests supply temporary JDK HttpServer fixtures; the production application never silently approves using a fake fallback.
 
-For a manual launch on any OS, set `CSS_JWT_SECRET` (32+ random characters),
-`CSS_REQUESTER_PASSWORD` and `CSS_APPROVER_PASSWORD` (distinct, 16+ characters),
-`CSS_DB_PASSWORD`, and your datasource connection variables before `mvn spring-boot:run`.
-These values have no built-in fallback. Keep production keys out of git.
-Run `mvn verify` in the same configured environment to check all tests.
+For manual dev startup, provide `CSS_DB_PASSWORD`, `CSS_JWT_SECRET` (at least 32 random characters), `CSS_REQUESTER_PASSWORD` and `CSS_APPROVER_PASSWORD` (distinct, at least 16 characters). Optional `SPRING_DATASOURCE_URL` and `SPRING_DATASOURCE_USERNAME` override the dev defaults `localhost:5432/css`, user `css`. Run `mvn -q verify`, then `mvn spring-boot:run` in that environment. Use a password manager or masked input rather than literal secret values in shell history.
 
-Login is limited to ten attempts per direct client address per minute. Logout
-revokes the current token; the page only confirms logout after the server responds.
-Revocations are in process memory: a multi-instance deployment needs a shared
-revocation store, and reusing a signing key after restarting loses revocations.
-The supplied launcher rotates the key on each start, invalidating prior tokens.
-The two roles still read any request by UUID, as required by this lab; there is
-no per-owner isolation. Non-dev login intentionally rejects all credentials until
-a real identity provider is implemented. This is a local classroom demo, not a
-production deployment. External access requires HTTPS and deployment-specific
-identity, secret management, rate limiting, and database permissions.
+## Security boundaries
 
-## Access rules
+- Spring Security enforces both the HTTP role rule and service-level approval authorization. BCrypt via `DelegatingPasswordEncoder` hashes dev account passwords. Nimbus/Spring Security signs and validates HS256 JWTs, issuer and expiry; tokens live for 15 minutes. There is no custom cryptographic algorithm.
+- The existing login limiter bounds attempts by the direct peer. Logout revokes the token in memory. Revocations do not survive restart; the launcher rotates its signing key. This is a single-instance classroom application, not a production identity platform.
+- `prod` has no classroom accounts: login intentionally rejects credentials. The lab's prod-container proof is health/exposure; interactive classroom demonstration uses `dev`.
+- SQL uses parameters; policy and CHECK/UNIQUE/NOT NULL constraints remain. Both roles may read purchases by UUID, as in the previous lab; per-owner isolation is outside this product's current contract.
+- No passwords/signing keys in Java, YAML, Dockerfile, HTML, JS or README. CI generates random test credentials and masks them. `.env*`, keys, logs and build outputs are excluded from relevant build/version-control paths.
+- No Authorization header, title, person name, raw remote body or exception stack is logged by the new integration. Unexpected API errors also avoid dumping exceptions that can contain SQL or sensitive input.
+- The existing CSP, no-referrer policy and Spring Security response headers remain. The page inserts response text with `textContent`. Bearer authentication is stateless; the API does not authenticate through cookies, so its existing CSRF-disabled configuration is retained. There is no cross-origin CORS allowance.
+- Bind published ports to loopback. Runtime environment secrets are still readable by an authorized host/container administrator; environment variables are not a vault. Any future externally accessible deployment requires TLS, a real identity provider, managed secrets and a separate dependency/security review. Lab 6 prohibits that deployment.
 
-| Request or action | REQUESTER | APPROVER | No token |
-| --- | --- | --- | --- |
-| POST `/api/v1/auth/login` | Public (rate limited) | Public (rate limited) | Public (rate limited) |
-| POST `/api/v1/auth/logout` | Revoke own token | Revoke own token | 401 |
-| POST `/api/v1/purchase-requests` | Create | Create | 401 |
-| GET `/api/v1/purchase-requests/{id}` | Read | Read | 401 |
-| POST `/api/v1/purchase-requests/{id}/approve` | 403 | Approve a draft | 401 |
-| GET `/api/me` | Own identity | Own identity | 401 |
-| GET `/actuator/health`, Swagger UI, OpenAPI JSON and the request desk assets | Public | Public | Public |
-| Other routes | 403 | 403 | 401 |
+Existing older Git commits are not rewritten; any credentials historically used outside disposable testing must be rotated. This change removes fixed current configuration values rather than claiming to erase Git history.
 
-### Try both roles in your browser
+## One correlation ID; logs and metrics
 
-1. At the request desk, submit a wrong password to see `401 UNAUTHENTICATED`.
-2. Sign in with the dev-only account `requester` and the password printed by the local launcher. Create a draft with a fresh business key, then read it. The page fills in its UUID.
-3. Click **Approve request**. The API returns `403 FORBIDDEN`; the desk reads the row again so you can compare the two statuses.
-4. Sign out and sign in as `approver` and its separate launcher password. Approve the same UUID. It changes from `DRAFT` to `APPROVED`. A second approval returns `409 INVALID_TRANSITION`.
-5. Sign out again and read the request. The API returns `401`. The UUID stays visible so both accounts can demonstrate the same purchase.
+`CorrelationFilter` runs at `HIGHEST_PRECEDENCE`, before Spring Security. It accepts 1–64 ASCII letters, digits, `_`, `.` or `-`; missing, blank, overlong or unsafe input becomes one UUID. The response header, error body, outbound POST and MDC share the same ID. Advice and 401/403/429 handlers only read MDC; they never generate another ID. MDC is removed in `finally`.
 
-Login uses BCrypt and issues an HS256 bearer token with issuer `purchase-tracker`, subject, issue and expiry timestamps, and an unprefixed `roles` array. The page uses `GET /api/me` to show the caller. It keeps the token in memory for 900 seconds. Both the HTTP rule and the service method restrict approval to the approver role. The actor comes from the authenticated principal.
+The two shipped signals are **logs** and **metrics**. Logging uses `%5p correlationId=%X{correlationId:-}`. For example, the failure line contains `correlationId=purchase-4421 ... downstream unavailable`. Boot's observed `RestClient.Builder` retains in-process client metrics. No metrics endpoint is public.
 
-## REST contract
+Only health/info are exposed. A security-chain filter returns 404 for every other `/actuator` path, including `env`, `heapdump` and `metrics`, even without a token; adding a future management endpoint will not accidentally expose it. Health shows no component details.
 
-| Request | Outcome |
-| --- | --- |
-| `POST /api/v1/purchase-requests` | `201 Created` with `Location` and the new purchase |
-| `GET /api/v1/purchase-requests/{id}` | `200 OK` with the purchase identified by UUID |
-| Blank business key, blank title, title over 120 characters, malformed JSON, or invalid UUID | `400 VALIDATION` |
-| A valid UUID without a matching purchase | `404 NOT_FOUND` |
-| A business key already stored | `409 DUPLICATE` |
-| Unsupported request media type | `415 UNSUPPORTED` |
-| Unexpected application failure | `500 INTERNAL` |
+## Docker: one JRE, one jar, non-root
 
-POST accepts `businessKey` and `title`. A successful response contains `id`, `businessKey`, `status`, and `title`. New purchases start in `DRAFT`. Use the path in the `Location` header to read the created purchase.
+The multistage Dockerfile copies only the POM and application source explicitly, builds with Maven, and copies only the executable jar into a Temurin 21 JRE. The process runs as user `app` (UID 10001). No secret build argument or environment value is baked into the image. `server.port` is `${PORT:8080}`; leave PORT unset for this lab.
 
-Use the signed-in request desk to create a second purchase with the same key. It returns `409 DUPLICATE`. The original row keeps its UUID and status.
+Build:
 
-Errors contain only `code`, `message`, and `correlationId`. Supply `X-Correlation-Id` to correlate an error with your request. The server generates an ID if the header is missing or blank.
-
-## Profiles and database
-
-The bare `dev` datasource defaults to localhost:5432 and user css, with its password required from `CSS_DB_PASSWORD`; the launcher overrides the port to 15432 and supplies a fresh database password. It configures the downstream client for `http://localhost:9090` with a 2-second timeout. This lab does not send downstream requests.
-
-Set `SPRING_PROFILES_ACTIVE=prod`, `CSS_DB_URL`, `CSS_DB_USER`, `CSS_DB_PASSWORD`, and `CSS_JWT_SECRET` for production. Use a randomly generated signing secret of at least 32 characters. Only the dev profile provisions the two classroom accounts. The downstream URL uses a reserved placeholder until configured via `CSS_DOWNSTREAM_BASE_URL`. Set `CSS_DOWNSTREAM_TIMEOUT` to override the 2-second default.
-
-Flyway applies V1 to a fresh database. V1 contains the original Lab 3 SQL byte for byte. The dev profile baselines an existing Lab 3 classroom schema at version 1 so its existing rows remain available. For an existing production schema, verify it matches V1 and explicitly baseline it at version 1 before starting the app.
-
-The Lab 3 JDBC tests use the separate `purchase_tracker_lab3_test` schema. They rebuild its table before each database test. Run one verification process at a time against this database.
-
-To run the Lab 3 transaction demonstration as a one-shot command:
-
-```sh
-mvn spring-boot:run "-Dspring-boot.run.profiles=dev,demo" "-Dspring-boot.run.arguments=--spring.main.web-application-type=none"
+```powershell
+docker build -t purchase-tracker:local .
 ```
 
-The demo prints `ROLLBACK count = 0`, `COMMITTED count = 1`, and `LAB 3 DEMO PASSED`. Each run deliberately adds one committed example purchase with a fresh key.
+Prepare `CSS_DB_PASSWORD` and `CSS_JWT_SECRET` privately in the current process environment. Do not paste their values into this command or save them in source control. Set the non-secret connection configuration for the existing host database (use its actual port):
 
-## Week 5: prove rollback in psql first
-
-Start PostgreSQL, then apply the same SQL and run the rollback script:
-
-```sh
-docker compose up -d --wait
-docker compose exec -T postgres psql -U css -d css -v ON_ERROR_STOP=1 -f /lab/migration/V1__purchase_request.sql
-docker compose exec -T postgres psql -U css -d css -f /demo/rollback-demo.sql
+```powershell
+$env:CSS_DB_URL = 'jdbc:postgresql://host.docker.internal:15432/css'
+$env:CSS_DB_USER = 'css'
+$env:APP_DOWNSTREAM_BASEURL = 'http://host.docker.internal:9090'
+docker run --rm --name purchase-tracker-local -p 127.0.0.1:8080:8080 `
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m `
+  --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 `
+  -e SPRING_PROFILES_ACTIVE=prod `
+  -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET `
+  -e APP_DOWNSTREAM_BASEURL purchase-tracker:local
 ```
 
-The script performs `BEGIN`, inserts a fresh key twice, checks the expected SQLSTATE `23505`, explicitly issues `ROLLBACK`, and verifies count **0**. The duplicate-key error is expected. Success ends with:
+`-e NAME` inherits the value without putting it in command arguments. On Linux bridge networking also pass `--add-host host.docker.internal:host-gateway`; the host database must accept that bridge connection. To keep a Linux database loopback-only, `bash scripts/verify-container.sh --host-network` uses host networking and maps `host.docker.internal` to 127.0.0.1. This is a Linux alternative; the Windows command above uses Docker Desktop networking.
+
+In a second terminal, the required results are:
 
 ```text
-PSQL ROLLBACK PASSED: SQLSTATE 23505; count = 0
+GET http://localhost:8080/actuator/health  -> 200 {"status":"UP"}
+GET http://localhost:8080/actuator/env    -> 404
+GET http://localhost:8080/actuator/heapdump -> 404
+GET http://localhost:8080/actuator/metrics -> 404
 ```
 
-With a local PostgreSQL installation, run the same files using `psql -h localhost -U css -d css -f <file>`; enter the local password when prompted.
+On a fresh database, Flyway applies the unchanged V1 migration. An existing schema from Lab 3 must have a verified Flyway baseline before prod startup; the dev launcher retains Lab 4's baseline behavior. No database lives inside the application image.
 
-## Identifiers and schema
+## CI and evidence
 
-| Value | Java type | PostgreSQL column | Purpose |
-| --- | --- | --- | --- |
-| Internal identity | `PurchaseId(UUID)`, created by `newId()` | `id uuid PRIMARY KEY` | Stable surrogate key |
-| Human number | `PurchaseKey(String)`, e.g. `PR-19` | `business_key text NOT NULL UNIQUE` | Number shown to people |
-| Status | `PurchaseStatus` | `status text NOT NULL` with `CHECK` | DRAFT / APPROVED / ORDERED |
-| Description | Validated nonblank title | `title text NOT NULL` | Purchase details |
-| Creation time | Database default | `created_at timestamptz NOT NULL DEFAULT now()` | Creation timestamp |
+`.github/workflows/ci.yml` runs on every push and pull request with read-only repository permissions, Java 21 and `mvn -B -ntp verify`. Actions are pinned to verified commit SHAs. It starts a real PostgreSQL 16 service with Docker **after** generating a random password, rather than committing the example password in a pre-step `services` block. The port is loopback-only and containers are removed afterward. No repository secrets are needed for CI.
 
-Lab 1's human string identifier and its null/blank validation now live in `PurchaseKey`; `PurchaseId` is the separate UUID identity required by Lab 3. No database from an earlier lab needed migration.
+After verify, the same job builds the image and runs its prod profile locally against that PostgreSQL service, checking non-root user, health 200, and env/heapdump/metrics 404. No image push, deploy job, hook, external host or public application URL exists. Only sanitized counts go into the Actions summary; full authentication responses are not uploaded.
 
-There is one application table, `purchase_request`. The manual psql demonstration and Flyway use the same `V1__purchase_request.sql`; tests drop their isolated table first to validate creation from scratch.
+Observed in the development workspace: `mvn -B -ntp verify` passed **130 tests, 0 failures, 0 errors, 0 skipped**, using Java 21 and PostgreSQL 16. The packaged JAR with the prod profile returned health **200 {"status":"UP"}**, and env/heapdump/metrics **404**. Starting without `CSS_JWT_SECRET` failed as intended; the runtime logs contained none of the generated secret values.
 
-## Purchase status rules
+GitHub Actions: the exact run link is added after the branch workflow finishes. A CI container run is evidence on the runner, **not a claim that Docker was run on your laptop**. Execute the Windows container command before final hand-in. The freeze gate is local container health 200 plus green Actions.
 
-These are the four rows retained in `PurchasePolicyTest` with `@ParameterizedTest` and `@CsvSource`.
-
-| From | To | Result | Business reason |
-| --- | --- | --- | --- |
-| `DRAFT` | `APPROVED` | Allowed | A manager approves the request. |
-| `APPROVED` | `ORDERED` | Allowed | The approved request can be sent to a supplier. |
-| `DRAFT` | `ORDERED` | Forbidden | The request cannot bypass manager approval. |
-| `ORDERED` | `DRAFT` | Forbidden | A supplier order cannot be reopened as a draft. |
-
-Allowed moves return the target status; forbidden moves throw `IllegalStateException`. The SQL `CHECK` uses the same three statuses. Database mapping rejects unknown text rather than inventing a status.
-
-## Package boundaries
-
-Arrows show dependencies toward the domain:
-
-```mermaid
-flowchart TD
-  config["config: Application, rule beans, demo"] --> handler["handler: PurchaseService"]
-  handler --> domain["domain: values, policy, Rule, repository port, DuplicatePurchase"]
-  persistence["persistence: PurchaseJdbc and status mapper"] --> domain
-  dto["dto: future payload mapping"] --> domain
-  client["client: future integrations"] --> domain
-```
-
-- `PurchaseService` receives `Rule` and the `PurchaseRepository` outbound port through its constructor.
-- `PurchaseRulesConfiguration` wires `UnapprovedCannotOrder` and `TransitionRule`.
-- `PurchaseJdbc` implements the port with `JdbcTemplate`; INSERT, count, and lookup use `?` parameters.
-- The persistence adapter translates PostgreSQL unique violations into unchecked `DuplicatePurchase`. Other integrity failures are not mislabeled as duplicate keys.
-- `@Transactional` is on service methods. The service class is not final so Spring can proxy it.
-- The domain contains no Spring or JDBC dependencies. All SQL and row mapping stay in `persistence`.
-
-## Two transaction boundaries, two different counts
-
-| Operation | Transactions | Failure | Committed count |
-| --- | --- | --- | --- |
-| `service.insertTwice(key)` | One transaction contains both INSERTs | Second INSERT throws `DuplicatePurchase`; the exception escapes | **0** |
-| `service.register(id1, key, title)`, then a second registration | One transaction per external service call | First call commits; second call rolls back | **1** |
-
-The repository never deletes the first row to hide a duplicate. No test class or method uses a transactional test wrapper. The two key tests query the result through an independent autocommit JDBC connection after the service returns or throws.
-
-## Verification
+## Tests and retained contracts
 
 ```sh
 mvn -q verify
 ```
 
-Use `mvn verify` to display the full test summary and `BUILD SUCCESS`.
-
-| Test | Evidence |
+| Evidence | Test |
 | --- | --- |
-| `PurchaseControllerTest` | MVC slice for request validation, REST statuses, response fields, and correlation IDs |
-| `DevProfileTest` | Downstream property binding, OpenAPI responses, and Actuator exposure on the dev profile |
-| `PurchasePolicyTest` | Four README rows plus other forbidden transitions and null statuses |
-| `PurchaseIdTest` / `PurchaseKeyTest` | UUID identity and rejected null/blank identifiers |
-| `PurchaseServicePortTest` | Mocked outbound repository; no database or HTTP calls |
-| `PurchaseServiceTest` | Spring injects the rule chain and preserves Lab 2 behavior |
-| `PurchaseJdbcIntegrationTest.secondStatementRollsBack` | Duplicate domain exception, SQLSTATE 23505, committed count 0 |
-| `PurchaseJdbcIntegrationTest.secondRequestKeepsTheFirst` | First row commits, second call fails, count 1, original data unchanged |
-| Remaining JDBC / mapper tests | PostgreSQL CHECK and NOT NULL, all statuses round-trip, unknown values rejected, quoted inputs remain data |
+| Real socket, server waits 1 second, client timeout 200ms, no Spring/PostgreSQL | `HttpBudgetCheckTest.realSocketTimesOutAfter200msAndDoesNotRetry` |
+| Immediate 503/429/other statuses; exactly one POST; outbound correlation ID | `HttpBudgetCheckTest.mapsStatusAndAttemptsPostExactlyOnce` |
+| Required real HTTP 400/5xx gives API 422/503, committed row remains DRAFT | `BudgetApprovalIntegrationTest.realDownstreamFailureLeavesCommittedRowUnchanged` |
+| Two simultaneous approvals plus a later repeat send one budget POST | `BudgetApprovalIntegrationTest.concurrentApprovalsCheckBudgetOnce` |
+| 400/401/403/503 correlation, invalid/missing IDs, response/error equality | `PurchaseControllerTest` |
+| Health UP, hidden management routes, dev 2s binding, OpenAPI | `DevProfileTest` |
+| Original transaction counts, constraints, SQL parameterization, repeated approval | `PurchaseJdbcIntegrationTest` |
+| Domain policy/IDs, role restriction, JWT/revocation and login limiter | Existing domain/security/service tests |
 
-GitHub Actions uses Java 21 and real PostgreSQL. It checks domain boundaries, executes the psql rollback demonstration, runs `mvn -q verify`, and starts the Java demonstration. Test reports and demo logs are saved as workflow artifacts.
+The Lab 3 tests rebuild only their isolated `purchase_tracker_lab3_test` schema; run one verification process at a time against the test database. Production data is not the test fixture.
 
-## Hand-in
+Retained REST: create 201 with Location, validation 400, unknown UUID 404, duplicate business key 409. Missing/invalid bearer token yields 401; REQUESTER approval yields 403. APPROVER can approve DRAFT; an already-APPROVED request now returns 200 idempotently as required by Lab 6. The three statuses remain DRAFT / APPROVED / ORDERED.
 
-| Lab | Branch | Pull request |
-| --- | --- | --- |
-| Lab 2 — Spring Boot and domain rules | [lab-2](https://github.com/argymakmyrzaliyev-star/purchase-tracker/tree/lab-2) | [PR #1](https://github.com/argymakmyrzaliyev-star/purchase-tracker/pull/1) |
-| Lab 3 — PostgreSQL, JDBC and transactions | [lab-3](https://github.com/argymakmyrzaliyev-star/purchase-tracker/tree/lab-3) | [PR #2](https://github.com/argymakmyrzaliyev-star/purchase-tracker/pull/2) |
+| Lab 3 operation | Committed count |
+| --- | --- |
+| Two duplicate INSERTs inside one transaction (`insertTwice`) | 0 |
+| First registration commits, second registration duplicates its key | 1 |
 
-Lab 2 contains the Spring Boot version without database persistence. Lab 3 continues that product with PostgreSQL and JDBC. Its PR compares against `lab-2`; after Lab 2 is merged, the Lab 3 PR can target `main`.
+| Policy move | Result |
+| --- | --- |
+| DRAFT -> APPROVED | Allowed after the required budget check |
+| APPROVED -> ORDERED | Allowed by the existing domain policy |
+| DRAFT -> ORDERED | Forbidden |
+| ORDERED -> DRAFT | Forbidden |
 
-Lab 4 provides the API used here. The Lab 5 pull request compares `lab-5` against `lab-4`.
+Architecture: `handler -> domain <- persistence`; `client -> domain`. Service transaction boundaries and business rules remain; the HTTP adapter opens sockets and maps failures. The schema and migration are unchanged.
+
+## References
+
+- [Spring RestClient](https://docs.spring.io/spring-framework/reference/integration/rest-clients.html)
+- [Spring request factory timeouts](https://docs.spring.io/spring-framework/docs/6.1.x/javadoc-api/org/springframework/http/client/SimpleClientHttpRequestFactory.html)
+- [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)
+- [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
+
+See `CHANGELOG.md`. After the two freeze gates pass: bug fixes, documentation and defense preparation only.
