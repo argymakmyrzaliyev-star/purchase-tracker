@@ -23,7 +23,7 @@ services:
   budget-demo:
     image: wiremock/wiremock:3.13.2
     user: "1000:1000"
-    command: ["--disable-request-journal", "--max-request-journal-entries", "0"]
+    command: ["--no-request-journal"]
     volumes:
       - ./deploy/aws-demo/mappings:/home/wiremock/mappings:ro
     networks: [budget]
