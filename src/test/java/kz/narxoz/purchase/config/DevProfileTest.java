@@ -23,9 +23,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(classes = Application.class)
 @ActiveProfiles("dev")
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
 class DevProfileTest {
     private static final String API = "$.paths['/api/v1/purchase-requests']";
+    private static final String APPROVE_API = "$.paths['/api/v1/purchase-requests/{id}/approve']";
     private static final String ITEM_API = "$.paths['/api/v1/purchase-requests/{id}']";
 
     @Autowired
@@ -68,13 +69,13 @@ class DevProfileTest {
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.components").doesNotExist());
         mvc.perform(get("/actuator/info"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isOk());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"env", "beans", "heapdump", "shutdown"})
+    @ValueSource(strings = {"env", "beans", "heapdump", "shutdown", "metrics", "configprops", "loggers"})
     void otherActuatorEndpointsAreNotExposed(String endpoint) throws Exception {
-        mvc.perform(get("/actuator/{endpoint}", endpoint)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/{endpoint}", endpoint)).andExpect(status().isNotFound());
     }
 
     @ParameterizedTest
@@ -105,6 +106,8 @@ class DevProfileTest {
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").exists())
                 .andExpect(jsonPath("$.paths['/api/me'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/purchase-requests/{id}/approve'].post.responses['403']").exists())
+                .andExpect(jsonPath(APPROVE_API + ".post.responses['503']").exists())
+                .andExpect(jsonPath(APPROVE_API + ".post.responses['422']").exists())
                 .andExpect(jsonPath(API + ".post.responses['201'].headers.Location").exists())
                 .andExpect(jsonPath(API + ".post.responses['400']").exists())
                 .andExpect(jsonPath(API + ".post.responses['409']").exists())

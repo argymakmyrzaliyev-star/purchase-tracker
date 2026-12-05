@@ -1,0 +1,77 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate and mask ephemeral test secrets
+        shell: bash
+        run: |
+          for key in CSS_DB_PASSWORD CSS_JWT_SECRET CSS_REQUESTER_PASSWORD CSS_APPROVER_PASSWORD; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - name: Start PostgreSQL 16 service on runner loopback
+        shell: bash
+        run: |
+          export POSTGRES_PASSWORD="$CSS_DB_PASSWORD"
+          docker run -d --name purchase-ci-db \
+            -e POSTGRES_DB=css -e POSTGRES_USER=css -e POSTGRES_PASSWORD \
+            -p 127.0.0.1:5432:5432 \
+            --health-cmd='pg_isready -U css -d css' \
+            --health-interval=2s --health-timeout=2s --health-retries=30 postgres:16
+          for attempt in $(seq 1 60); do
+            if docker exec purchase-ci-db pg_isready -U css -d css >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Check domain boundaries
+        run: |
+          if grep -R -nE 'java\.sql|javax\.sql|org\.springframework|java\.net\.http' src/main/java/kz/narxoz/purchase/domain; then
+            echo "Domain must remain plain Java."
+            exit 1
+          fi
+      - name: Verify against PostgreSQL 16
+        run: mvn -B -ntp verify
+      - name: Build image and verify prod container locally
+        shell: bash
+        run: |
+          docker build -t purchase-tracker:local .
+          export CSS_DB_URL=jdbc:postgresql://host.docker.internal:5432/css
+          export CSS_DB_USER=css
+          export APP_DOWNSTREAM_BASEURL=http://host.docker.internal:9090
+          # host networking keeps the runner database loopback-only. This is a local test, not deployment.
+          bash scripts/verify-container.sh --host-network
+      - name: Summarize test counts without uploading raw authentication responses
+        if: always()
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, xml.etree.ElementTree as E, os
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          for path in pathlib.Path('target/surefire-reports').glob('TEST-*.xml'):
+              root = E.parse(path).getroot()
+              for key in totals: totals[key] += int(root.get(key, '0'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as report:
+              report.write('Verification: ' + str(totals) + '\n')
+          PYTHON
+      - name: Remove local test containers
+        if: always()
+        run: docker rm -f purchase-tracker-smoke purchase-ci-db >/dev/null 2>&1 || true
+  windows-login:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Verify permanent passwords with real Windows DPAPI
+        shell: powershell
+        run: .\scripts\test-demo-credentials.ps1

@@ -14,7 +14,9 @@ class TokenServiceTest {
     void issuesSignedPurchaseTokenForFifteenMinutes() {
         var config = new JwtConfig();
         var revocations = new TokenRevocations();
-        var key = config.jwtKey("a-test-key-used-only-by-token-service-tests");
+        byte[] bytes = new byte[48];
+        new java.security.SecureRandom().nextBytes(bytes);
+        var key = config.jwtKey(java.util.Base64.getEncoder().encodeToString(bytes));
         var service = new TokenService(config.jwtEncoder(key), "purchase-tracker");
         var user = UsernamePasswordAuthenticationToken.authenticated("requester", null,
                 List.of(new SimpleGrantedAuthority("ROLE_REQUESTER")));

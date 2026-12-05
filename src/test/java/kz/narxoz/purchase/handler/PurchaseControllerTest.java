@@ -42,7 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest({PurchaseController.class, AuthController.class})
-@Import(SecurityConfig.class)
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc(print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
+@Import({SecurityConfig.class, CorrelationFilter.class})
 @ContextConfiguration(classes = Application.class)
 class PurchaseControllerTest {
     private static final String KEY = "PR-19";
@@ -247,5 +248,63 @@ class PurchaseControllerTest {
 
     private PurchaseRequest draft(PurchaseId id, String title) {
         return new PurchaseRequest(id, new PurchaseKey(KEY), PurchaseStatus.DRAFT, title);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "unsafe id", "line\nbreak", "a\tb", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"})
+    void unsafeCorrelationIsReplacedOnceOn401(String raw) throws Exception {
+        var response = mvc.perform(get(PATH + "/{id}", PurchaseId.newId().value())
+                .header("X-Correlation-Id", raw)).andExpect(status().isUnauthorized()).andReturn().getResponse();
+        String id = response.getHeader("X-Correlation-Id");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> java.util.UUID.fromString(id));
+        org.junit.jupiter.api.Assertions.assertEquals(id, json.readTree(response.getContentAsString()).get("correlationId").asText());
+        org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("correlationId"));
+    }
+
+    @Test
+    void missingCorrelationIsGeneratedOnceOn400() throws Exception {
+        var response = mvc.perform(post(PATH).with(as("REQUESTER")).contentType(APPLICATION_JSON).content("{"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse();
+        String id = response.getHeader("X-Correlation-Id");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> java.util.UUID.fromString(id));
+        org.junit.jupiter.api.Assertions.assertEquals(id, json.readTree(response.getContentAsString()).get("correlationId").asText());
+    }
+
+    @Test
+    void correlationIsSharedBy403HeaderAndBody() throws Exception {
+        mvc.perform(post(PATH + "/{id}/approve", PurchaseId.newId().value()).with(as("REQUESTER"))
+                .header("X-Correlation-Id", "purchase-4421"))
+                .andExpect(status().isForbidden()).andExpect(header().string("X-Correlation-Id", "purchase-4421"))
+                .andExpect(jsonPath("$.correlationId").value("purchase-4421"));
+    }
+
+    @Test
+    void successEchoesCorrelation() throws Exception {
+        var id = PurchaseId.newId();
+        when(purchases.require(id)).thenReturn(draft(id, TITLE));
+        mvc.perform(get(PATH + "/{id}", id.value()).with(as("REQUESTER"))
+                .header("X-Correlation-Id", "purchase-4421"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Correlation-Id", "purchase-4421"));
+    }
+
+    @Test
+    void requiredBudgetErrorsAreSafeAndCorrelated() throws Exception {
+        var id = PurchaseId.newId();
+        when(purchases.approve(id, "classroom-user"))
+                .thenThrow(new kz.narxoz.purchase.domain.DownstreamUnavailable("sensitive transport detail"))
+                .thenThrow(new kz.narxoz.purchase.domain.DownstreamRejected("sensitive remote response"));
+        mvc.perform(post(PATH + "/{id}/approve", id.value()).with(as("APPROVER"))
+                .header("X-Correlation-Id", "purchase-4421"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("X-Correlation-Id", "purchase-4421"))
+                .andExpect(jsonPath("$.correlationId").value("purchase-4421"))
+                .andExpect(jsonPath("$.code").value("DOWNSTREAM"))
+                .andExpect(jsonPath("$.message").value("downstream unavailable"));
+        mvc.perform(post(PATH + "/{id}/approve", id.value()).with(as("APPROVER"))
+                .header("X-Correlation-Id", "purchase-4421"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.correlationId").value("purchase-4421"))
+                .andExpect(jsonPath("$.code").value("DOWNSTREAM_REJECTED"))
+                .andExpect(jsonPath("$.message").value("downstream rejected the request"));
     }
 }

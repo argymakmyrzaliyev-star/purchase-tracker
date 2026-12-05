@@ -68,6 +68,14 @@ public class PurchaseJdbc implements PurchaseRepository {
     }
 
     @Override
+    public Optional<PurchaseRequest> findByIdForUpdate(PurchaseId id) {
+        return jdbc.query("""
+                SELECT id, business_key, status, title
+                FROM purchase_request WHERE id = ? FOR UPDATE
+                """, PURCHASE_ROW, id.value()).stream().findFirst();
+    }
+
+    @Override
     public Optional<PurchaseRequest> findById(PurchaseId id) {
         List<PurchaseRequest> purchases = jdbc.query("""
                 SELECT id, business_key, status, title

@@ -28,7 +28,7 @@ class PurchaseServicePortTest {
             new UnapprovedCannotOrder().check(from, to);
             new TransitionRule().check(from, to);
         };
-        service = new PurchaseService(rules, purchases);
+        service = new PurchaseService(rules, purchases, mock(BudgetCheck.class));
     }
 
     @Test

@@ -14,6 +14,7 @@ spring:
       fail-on-trailing-tokens: true
 
 server:
+  port: ${PORT:8080}
   error:
     include-stacktrace: never
     include-message: never
@@ -38,3 +39,7 @@ info:
 
 springdoc:
   override-with-generic-response: false
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"

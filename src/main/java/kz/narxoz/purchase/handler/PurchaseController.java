@@ -58,6 +58,10 @@ public class PurchaseController {
     @ApiResponse(responseCode = "403", description = "Approver role required")
     @ApiResponse(responseCode = "404", description = "Unknown purchase")
     @ApiResponse(responseCode = "409", description = "Purchase cannot be approved in its current status")
+    @ApiResponse(responseCode = "503", description = "Required budget check unavailable; status unchanged",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "422", description = "Budget service rejected the request; status unchanged",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     PurchaseResponse approve(@PathVariable UUID id, Authentication caller) {
         return PurchaseResponse.from(purchases.approve(new PurchaseId(id), caller.getName()));
     }

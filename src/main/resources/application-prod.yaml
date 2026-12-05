@@ -8,5 +8,5 @@ app:
   jwt:
     secret: ${CSS_JWT_SECRET}
   downstream:
-    base-url: ${CSS_DOWNSTREAM_BASE_URL:https://purchase-downstream.invalid}
+    base-url: ${APP_DOWNSTREAM_BASEURL}
     timeout: ${CSS_DOWNSTREAM_TIMEOUT:2s}

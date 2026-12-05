@@ -30,10 +30,14 @@ class LoginRateLimitFilterTest {
         assertEquals(11, passed.get());
     }
     @Test
-    void correlationIdRejectsUntrustedLongAndControlText() {
+    void correlationIdRejectsUntrustedLongAndControlText() throws Exception {
         var req = new MockHttpServletRequest();
         req.addHeader("X-Correlation-Id", "x".repeat(1000));
-        String id = kz.narxoz.purchase.handler.ApiError.correlationId(req);
-        assertDoesNotThrow(() -> java.util.UUID.fromString(id));
+        var res = new MockHttpServletResponse();
+        new kz.narxoz.purchase.handler.CorrelationFilter().doFilter(req, res, (a, b) -> {
+            String id = kz.narxoz.purchase.handler.ApiError.correlationId(req);
+            assertDoesNotThrow(() -> java.util.UUID.fromString(id));
+            assertEquals(id, res.getHeader("X-Correlation-Id"));
+        });
     }
 }

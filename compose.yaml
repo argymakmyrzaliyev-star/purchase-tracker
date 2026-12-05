@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: css
       POSTGRES_USER: css
-      POSTGRES_PASSWORD: css
+      POSTGRES_PASSWORD: ${CSS_DB_PASSWORD:?Set CSS_DB_PASSWORD outside source control}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

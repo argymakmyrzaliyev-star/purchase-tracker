@@ -24,7 +24,10 @@ public class PurchaseService {
     private final PurchasePolicy policy;
     private final PurchaseRepository purchases;
 
-    public PurchaseService(Rule rules, PurchaseRepository purchases) {
+    private final kz.narxoz.purchase.domain.BudgetCheck budget;
+
+    public PurchaseService(Rule rules, PurchaseRepository purchases, kz.narxoz.purchase.domain.BudgetCheck budget) {
+        this.budget = budget;
         this.policy = new PurchasePolicy(rules);
         this.purchases = purchases;
     }
@@ -44,12 +47,14 @@ public class PurchaseService {
     @Transactional
     @PreAuthorize("hasRole('APPROVER')")
     public PurchaseRequest approve(PurchaseId id, String actor) {
-        PurchaseRequest current = require(id);
+        PurchaseRequest current = purchases.findByIdForUpdate(id).orElseThrow(() -> new MissingPurchase(id));
+        if (current.status() == PurchaseStatus.APPROVED) return current;
         PurchaseStatus next = policy.move(current.status(), PurchaseStatus.APPROVED);
+        budget.check(id);
         if (!purchases.updateStatus(id, current.status(), next)) {
             throw new InvalidTransition("Purchase changed during approval");
         }
-        LOG.info("Purchase {} approved by {}", id.value(), actor);
+        LOG.info("Purchase {} approved", id.value());
         return new PurchaseRequest(id, current.businessKey(), next, current.title());
     }
 
