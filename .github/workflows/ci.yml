@@ -67,3 +67,11 @@ jobs:
       - name: Remove local test containers
         if: always()
         run: docker rm -f purchase-tracker-smoke purchase-ci-db >/dev/null 2>&1 || true
+  windows-login:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Verify permanent passwords with real Windows DPAPI
+        shell: powershell
+        run: .\scripts\test-demo-credentials.ps1

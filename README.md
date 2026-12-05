@@ -33,9 +33,21 @@ Requirements: JDK 21 (a full JDK), Maven 3.9+, Docker Desktop and the existing c
 powershell -ExecutionPolicy Bypass -File .\scripts\start-demo.ps1 -Verify
 ```
 
-The launcher asks for two distinct passwords of at least 16 characters using masked prompts. Remember those passwords: it does not print or save them. It generates a random database password and JWT signing key in process environment variables. It reuses the existing demo database container/volume, rotates its database password and binds the database to `127.0.0.1:15432`. Stop the previous application before running the launcher. Pass `-DatabasePort 15433` only if the existing container has that matching loopback mapping.
+On the **first launch only**, choose and confirm your own permanent passwords for `requester` and `approver` (distinct, at least 16 characters). Later launches load the same passwords without prompts or automatic changes. Log in on the page with your usual username and password.
 
-Open http://localhost:8080/ and sign in as `requester` or `approver` using the password you entered. Tokens never appear in the page and are not put in localStorage/sessionStorage. The page clears the password input after submitting it. Credentials still travel to the login API, and the browser necessarily receives its short-lived access token; hiding it in the interface does not make it inaccessible to the browser owner.
+The launcher saves the passwords as encrypted Windows DPAPI SecureStrings in `%LOCALAPPDATA%\PurchaseTracker\demo.credentials.clixml`, outside the repository. Only the same Windows user on the same computer can decrypt that file. It is never printed or put into the image. The internal database password is created once and reused; the JWT signing key still changes on application restart to invalidate old sessions. The application continues to hash account passwords with BCrypt.
+
+To deliberately change both login passwords, stop the app and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-demo.ps1 -ResetPasswords
+```
+
+An invalid confirmation leaves the saved credentials unchanged. Resetting login passwords preserves the database password and purchase records. A corrupt/unreadable credential file causes a clear startup error rather than silently replacing accounts. This saved-password launcher is Windows-only; on other systems use the manual environment-variable launch below. The first use after updating the old launcher asks you to set permanent passwords, because the previous launcher did not save them.
+
+The existing demo database container/volume is reused and binds to `127.0.0.1:15432`. Stop the previous application before running the launcher. Pass `-DatabasePort 15433` only if the existing container has that matching loopback mapping.
+
+Open http://localhost:8080/ and sign in as `requester` or `approver` using your permanent password. Tokens never appear in the page and are not put in localStorage/sessionStorage. The page clears the password input after submitting it. Credentials still travel to the login API, and the browser necessarily receives its short-lived access token; hiding it in the interface does not make it inaccessible to the browser owner.
 
 By default, the required budget API is expected at `http://localhost:9090/budget/check`. To use an existing approved budget test system, set `APP_DOWNSTREAM_BASEURL` before launching. **Without a running budget system, approval correctly returns 503 and leaves DRAFT.** Tests supply temporary JDK HttpServer fixtures; the production application never silently approves using a fake fallback.
 
@@ -103,7 +115,7 @@ On a fresh database, Flyway applies the unchanged V1 migration. An existing sche
 
 `.github/workflows/ci.yml` runs on every push and pull request with read-only repository permissions, Java 21 and `mvn -B -ntp verify`. Actions are pinned to verified commit SHAs. It starts a real PostgreSQL 16 service with Docker **after** generating a random password, rather than committing the example password in a pre-step `services` block. The port is loopback-only and containers are removed afterward. No repository secrets are needed for CI.
 
-After verify, the same job builds the image and runs its prod profile locally against that PostgreSQL service, checking non-root user, health 200, and env/heapdump/metrics 404. No image push, deploy job, hook, external host or public application URL exists. Only sanitized counts go into the Actions summary; full authentication responses are not uploaded.
+After verify, the same job builds the image and runs its prod profile locally against that PostgreSQL service, checking non-root user, health 200, and env/heapdump/metrics 404. No image push, deploy job, hook, external host or public application URL exists. A separate Windows job verifies encrypted credential persistence, prompt-free reuse and explicit password reset. Only sanitized counts go into the Actions summary; full authentication responses are not uploaded.
 
 Observed in the development workspace: `mvn -B -ntp verify` passed **130 tests, 0 failures, 0 errors, 0 skipped**, using Java 21 and PostgreSQL 16. The packaged JAR with the prod profile returned health **200 {"status":"UP"}**, and env/heapdump/metrics **404**. Starting without `CSS_JWT_SECRET` failed as intended; the runtime logs contained none of the generated secret values.
 
@@ -149,6 +161,7 @@ Architecture: `handler -> domain <- persistence`; `client -> domain`. Service tr
 - [Spring RestClient](https://docs.spring.io/spring-framework/reference/integration/rest-clients.html)
 - [Spring request factory timeouts](https://docs.spring.io/spring-framework/docs/6.1.x/javadoc-api/org/springframework/http/client/SimpleClientHttpRequestFactory.html)
 - [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)
+- [Microsoft: Export-Clixml credential protection](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/export-clixml?view=powershell-5.1)
 - [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
 
 See `CHANGELOG.md`. After the two freeze gates pass: bug fixes, documentation and defense preparation only.

@@ -1,28 +1,15 @@
-param([int]$DatabasePort = 15432, [switch]$Verify)
+param([int]$DatabasePort = 15432, [switch]$Verify, [switch]$ResetPasswords)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-function New-Secret {
-    $bytes = New-Object byte[] 32
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-    return [Convert]::ToBase64String($bytes)
-}
+. (Join-Path $PSScriptRoot 'demo-credentials.ps1')
 function Check-Exit($Message) { if ($LASTEXITCODE -ne 0) { throw $Message } }
-$env:CSS_JWT_SECRET = New-Secret
-function Read-PrivatePassword($Prompt) {
-    $secure = Read-Host $Prompt -AsSecureString
-    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure.Dispose() }
-}
-$env:CSS_REQUESTER_PASSWORD = Read-PrivatePassword 'Requester password (16+ characters)'
-$env:CSS_APPROVER_PASSWORD = Read-PrivatePassword 'Approver password (16+, different)'
-if ($env:CSS_REQUESTER_PASSWORD.Length -lt 16 -or $env:CSS_APPROVER_PASSWORD.Length -lt 16 -or
-    $env:CSS_REQUESTER_PASSWORD -eq $env:CSS_APPROVER_PASSWORD) {
-    throw 'Use two distinct passwords of at least 16 characters.'
-}
-$env:SPRING_DATASOURCE_PASSWORD = New-Secret
-$env:CSS_DB_PASSWORD = $env:SPRING_DATASOURCE_PASSWORD
+$credentials = Get-DemoCredentials -ResetPasswords:$ResetPasswords
+# The signing key rotates to invalidate old sessions; login passwords remain the same.
+$env:CSS_JWT_SECRET = New-DemoSecret
+$env:CSS_REQUESTER_PASSWORD = Get-DemoPlaintext $credentials.Requester
+$env:CSS_APPROVER_PASSWORD = Get-DemoPlaintext $credentials.Approver
+$env:CSS_DB_PASSWORD = Get-DemoPlaintext $credentials.Database
+$env:SPRING_DATASOURCE_PASSWORD = $env:CSS_DB_PASSWORD
 $env:POSTGRES_PASSWORD = $env:CSS_DB_PASSWORD
 $env:SPRING_DATASOURCE_USERNAME = 'css'
 $env:SPRING_DATASOURCE_URL = "jdbc:postgresql://127.0.0.1:$DatabasePort/css"
@@ -50,11 +37,13 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
     Start-Sleep -Seconds 1
 }
 if (-not $ready) { throw 'Database did not become ready.' }
-# Send the generated Base64 password over stdin; never print it or add it to git.
+# Apply the same saved database password; also migrates the old rotating-password launcher.
+# The credential loader accepts only generated Base64 for this value; no SQL metacharacters.
 "ALTER ROLE css PASSWORD '$env:SPRING_DATASOURCE_PASSWORD';" | docker exec -i $container psql -U css -d css -v ON_ERROR_STOP=1 | Out-Null
-Check-Exit 'Cannot rotate the local database password.'
+Check-Exit 'Cannot configure the local database password.'
 Write-Host 'Local demo: http://localhost:8080/'
-Write-Host 'Use the passwords you entered. Secrets are not printed. Approval requires the configured budget service.'
+Write-Host 'Sign in as requester or approver with your saved permanent password.'
+Write-Host 'To change login passwords, restart with -ResetPasswords. Approval requires the configured budget service.'
 if ($Verify) {
     mvn verify
     Check-Exit 'Verification failed.'

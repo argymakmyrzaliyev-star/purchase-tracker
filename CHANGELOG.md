@@ -1,6 +1,7 @@
 ## Rating 2
 - REST: retained POST/GET, 201, 400, 404 and 409 with the same purchase schema.
 - Security: login, REQUESTER/APPROVER, 401/403, BCrypt, short-lived JWT and logout revocation.
+- Login usability: permanent user-chosen demo passwords, saved with Windows DPAPI; explicit reset and no prompts on later starts.
 - Config: dev/prod, required runtime secrets, health/info only, PORT default 8080.
 - Integration: required budget check before DRAFT -> APPROVED, 503/422 with rollback, no POST retry.
 - Concurrency: PostgreSQL row lock and idempotent repeated approval; no duplicate budget call after approval.

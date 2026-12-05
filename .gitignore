@@ -10,3 +10,4 @@ target/
 *.key
 *.p12
 *.jks
+*.credentials.clixml

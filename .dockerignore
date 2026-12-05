@@ -13,3 +13,4 @@ scripts
 *.p12
 *.jks
 src/test
+*.credentials.clixml
