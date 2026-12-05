@@ -1,0 +1,76 @@
+# Private, synthetic-data demonstration only. Never submit as Lab 6.
+name: purchase-aws-demo
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: css
+      POSTGRES_USER: css
+      POSTGRES_PASSWORD: ${CSS_DB_PASSWORD:?Run deploy/aws-demo/init-secrets.sh}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [db]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U css -d css"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+  budget-demo:
+    image: wiremock/wiremock:3.13.2
+    user: "1000:1000"
+    command: ["--disable-request-journal", "--max-request-journal-entries", "0"]
+    volumes:
+      - ./deploy/aws-demo/mappings:/home/wiremock/mappings:ro
+    networks: [budget]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+  app:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/css
+      SPRING_DATASOURCE_USERNAME: css
+      CSS_DB_PASSWORD: ${CSS_DB_PASSWORD:?Missing database password}
+      CSS_JWT_SECRET: ${CSS_JWT_SECRET:?Missing signing key}
+      CSS_REQUESTER_PASSWORD: ${CSS_REQUESTER_PASSWORD:?Missing requester password}
+      CSS_APPROVER_PASSWORD: ${CSS_APPROVER_PASSWORD:?Missing approver password}
+      APP_DOWNSTREAM_BASEURL: http://budget-demo:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      budget-demo:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [db, budget]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  db:
+  budget:
+volumes:
+  pgdata:
