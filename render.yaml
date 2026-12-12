@@ -5,7 +5,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: main
+    # Follow the Blueprint source branch for this repository.
     dockerfilePath: ./Dockerfile
     autoDeployTrigger: "off"
     healthCheckPath: /actuator/health
