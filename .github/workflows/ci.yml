@@ -1,0 +1,120 @@
+name: ci
+"on": [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Verify encrypted login storage on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\scripts\test-demo-credentials.ps1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate and mask ephemeral test secrets
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for key in CSS_DB_PASSWORD CSS_JWT_SECRET CSS_REQUESTER_PASSWORD CSS_APPROVER_PASSWORD; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - name: Start PostgreSQL 16 service on runner loopback
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export POSTGRES_PASSWORD="$CSS_DB_PASSWORD"
+          docker run -d --name purchase-ci-db \
+            -e POSTGRES_DB=css -e POSTGRES_USER=css -e POSTGRES_PASSWORD \
+            -p 127.0.0.1:5432:5432 \
+            --health-cmd='pg_isready -U css -d css' \
+            --health-interval=2s --health-timeout=2s --health-retries=30 postgres:16
+          for attempt in $(seq 1 60); do
+            if docker exec purchase-ci-db pg_isready -U css -d css >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Check domain boundaries
+        if: runner.os == 'Linux'
+        run: |
+          if grep -R -nE 'java\.sql|javax\.sql|org\.springframework|java\.net\.http|jakarta\.persistence|jakarta\.validation|ResponseEntity' domain/src/main/java/kz/narxoz/purchase/domain; then
+            echo "Domain must remain plain Java."
+            exit 1
+          fi
+      - name: Verify against PostgreSQL 16
+        if: runner.os == 'Linux'
+        run: mvn -B -ntp verify
+      - name: Build image and verify prod container locally
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui-venv"
+          source "$RUNNER_TEMP/ui-venv/bin/activate"
+          python3 -m pip install --quiet playwright==1.56.0
+          export CHECK_PAGE=true
+          docker build -t purchase-tracker:local .
+          export CSS_DB_URL=jdbc:postgresql://host.docker.internal:5432/css
+          export CSS_DB_USER=css
+          export APP_DOWNSTREAM_BASEURL=http://host.docker.internal:9090
+          docker run -d --name purchase-ci-budget -p 127.0.0.1:9090:8080 \
+            -v "$PWD/scripts/fixtures/budget:/home/wiremock/mappings:ro" \
+            wiremock/wiremock:3.13.2 --no-request-journal
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 \
+            -o /dev/null http://127.0.0.1:9090/__admin/mappings
+          export EXERCISE_DISPOSABLE_DB=true
+          bash scripts/verify-container.sh --host-network
+      - name: Summarize test counts without uploading raw authentication responses
+        if: always() && runner.os == 'Linux'
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, xml.etree.ElementTree as E, os
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          for path in pathlib.Path('.').glob('*/target/surefire-reports/TEST-*.xml'):
+              root = E.parse(path).getroot()
+              for key in totals: totals[key] += int(root.get(key, '0'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as report:
+              report.write('Verification: ' + str(totals) + '\n')
+          PYTHON
+      - name: Remove local test containers
+        if: always() && runner.os == 'Linux'
+        run: docker rm -f purchase-tracker-smoke purchase-ci-db purchase-ci-budget >/dev/null 2>&1 || true
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: purchase-tracker-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Request the verified commit and check its public revision
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          PUBLIC_APP_URL: ${{ vars.PUBLIC_APP_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$RENDER_DEPLOY_HOOK_URL" || { echo "Missing Render deploy hook secret"; exit 1; }
+          [[ "$PUBLIC_APP_URL" == https://* ]] || { echo "Set PUBLIC_APP_URL"; exit 1; }
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping the superseded deployment."
+            exit 0
+          fi
+          curl --silent --fail --max-time 45 --request POST --output /dev/null \
+            "${RENDER_DEPLOY_HOOK_URL}&ref=${GITHUB_SHA}" || { echo "Render rejected the deploy request"; exit 1; }
+          python3 scripts/check-prod.py

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase Tracker · Request desk</title>
+<link rel="stylesheet" href="/portal.css">
+<script src="/portal.js" defer></script>
+</head>
+<body>
+<header><div class="bar">
+  <strong class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#d8f58c"/><path d="M9 9h11a6 6 0 0 1 0 12h-4m-6-6v11m6-11h5" stroke="#123f37" stroke-width="3.6" fill="none"/></svg>Purchase Tracker</strong>
+  <div id="identity" hidden><strong id="who"></strong><span id="role"></span><button class="quiet" id="logout">Sign out</button></div>
+  <span id="session">Signed out</span>
+</div></header>
+<main>
+<section id="welcome">
+  <div class="intro">
+    <span class="eyebrow">Purchase requests</span>
+    <h1>From draft <br>to approval<span>.</span></h1>
+    <p>Submit a purchase, check its status or approve a request with your team.</p>
+    <div class="roles">
+      <div><strong>REQUESTER</strong><span>Create and read</span><code>buyer</code></div>
+      <div><strong>APPROVER</strong><span>Also approve</span><code>manager</code></div>
+    </div>
+    <p class="hint">Docker / prod logins are shown above.<br>Dev-only usernames: <b>requester</b> and <b>approver</b>.</p>
+  </div>
+  <form class="card" id="login">
+    <h2>Sign in</h2><p>Use your purchasing account.</p>
+    <label>Username<input name="username" autocomplete="username" required placeholder="Your username"></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required placeholder="Your password"></label>
+    <button type="submit">Sign in <span aria-hidden="true">→</span></button>
+    <small>Sessions last 15 minutes.</small>
+  </form>
+</section>
+<section id="desk" hidden>
+  <div class="title"><h1>Purchase requests</h1><small id="expiry"></small></div>
+  <div class="grid">
+    <form class="card" id="create">
+      <span class="eyebrow">New purchase</span><h2>Create a draft</h2>
+      <label>Business key<input name="businessKey" placeholder="PR-1042" required></label>
+      <label>Purchase title<input name="title" placeholder="Monitors for room 3" maxlength="120" required></label>
+      <button type="submit">Create draft <span aria-hidden="true">+</span></button>
+    </form>
+    <section class="card lookup">
+      <span class="eyebrow">Review</span><h2>Find a request</h2>
+      <label for="request-id">Request UUID</label>
+      <div class="row"><input id="request-id" placeholder="Paste an ID or create a draft" autocomplete="off" spellcheck="false"><button id="copy" class="secondary">Copy</button></div>
+      <div class="selected" id="current">
+        <div><small id="key">No request selected</small><strong id="item-title">Create or read a request</strong></div>
+        <span id="state" hidden></span>
+      </div>
+      <div class="actions"><button id="read" class="secondary">Read request</button><button id="approve">Approve request</button></div>
+    </section>
+  </div>
+</section>
+<section class="response" id="response" hidden aria-live="polite" aria-atomic="true">
+  <div class="response-head"><strong>Latest response</strong><span id="operation"></span></div>
+  <div id="result"></div>
+</section>
+<footer>Purchase Tracker <span>Request desk</span></footer>
+</main>
+</body>
+</html>
