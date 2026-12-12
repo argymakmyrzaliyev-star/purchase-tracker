@@ -24,6 +24,7 @@ docker run -d --name purchase-tracker-smoke "${network[@]}" \
 [[ "$(docker inspect --format '{{.Config.User}}' purchase-tracker-smoke)" == app ]]
 if [[ "${EXERCISE_DISPOSABLE_DB:-}" == "true" ]]; then
   python3 scripts/check-prod.py --exercise-local
+  if [[ "${CHECK_PAGE:-}" == "true" ]]; then python3 scripts/check-page.py; fi
   exit 0
 fi
 python3 - <<'PYTHON'
