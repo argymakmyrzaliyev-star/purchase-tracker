@@ -12,5 +12,8 @@ scripts
 *.key
 *.p12
 *.jks
-src/test
+**/src/test
 *.credentials.clixml
+
+deploy
+compose*.yaml

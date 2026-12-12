@@ -1,0 +1,32 @@
+# Optional for a new team installation only. Reuse any existing service and database.
+services:
+  - type: web
+    name: purchase-tracker
+    runtime: docker
+    plan: free
+    region: frankfurt
+    # Follow the Blueprint source branch for this repository.
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: "off"
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: CSS_DB_URL
+        sync: false
+      - key: CSS_DB_USER
+        fromDatabase:
+          name: purchase-tracker-db
+          property: user
+      - key: CSS_DB_PASSWORD
+        fromDatabase:
+          name: purchase-tracker-db
+          property: password
+      - key: CSS_JWT_SECRET
+        generateValue: true
+      - key: CSS_REQUESTER_PASSWORD
+        generateValue: true
+      - key: CSS_APPROVER_PASSWORD
+        generateValue: true
+      - key: APP_DOWNSTREAM_BASEURL
+        sync: false

@@ -11,6 +11,10 @@ function Get-DemoPlaintext([Security.SecureString]$Secret) {
     return $credential.GetNetworkCredential().Password
 }
 
+function Test-DemoPassword([string]$Value) {
+    return (-not [string]::IsNullOrWhiteSpace($Value) -and $Value.Length -ge 16 -and [Text.Encoding]::UTF8.GetByteCount($Value) -le 72)
+}
+
 function Get-DemoCredentials {
     param(
         [switch]$ResetPasswords,
@@ -31,7 +35,7 @@ function Get-DemoCredentials {
             $requester = Get-DemoPlaintext $saved.Requester
             $approver = Get-DemoPlaintext $saved.Approver
             $database = Get-DemoPlaintext $saved.Database
-            if ($requester.Length -lt 16 -or $approver.Length -lt 16 -or $requester -ceq $approver -or
+            if (-not (Test-DemoPassword $requester) -or -not (Test-DemoPassword $approver) -or $requester -ceq $approver -or
                 $database -cnotmatch '^[A-Za-z0-9+/]{43}=$') { throw 'Invalid credential values' }
         } catch {
             throw 'Cannot read saved demo credentials. Use the same Windows user and computer that created them; restore the original file if it is damaged.'
@@ -47,8 +51,8 @@ function Get-DemoCredentials {
     try {
         $requester = Get-DemoPlaintext $requesterSecret
         $approver = Get-DemoPlaintext $approverSecret
-        if ($requester.Length -lt 16 -or $approver.Length -lt 16 -or $requester -ceq $approver) {
-            throw 'Use two distinct passwords of at least 16 characters. Existing passwords were not changed.'
+        if (-not (Test-DemoPassword $requester) -or -not (Test-DemoPassword $approver) -or $requester -ceq $approver) {
+            throw 'Use two distinct passwords of at least 16 characters and at most 72 UTF-8 bytes. Existing passwords were not changed.'
         }
         if ($requester -cne (Get-DemoPlaintext $requesterConfirmation) -or
             $approver -cne (Get-DemoPlaintext $approverConfirmation)) {

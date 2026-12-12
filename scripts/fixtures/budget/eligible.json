@@ -1,0 +1,23 @@
+{
+  "name": "DEMO ONLY: synthetic eligibility response",
+  "request": {
+    "method": "POST",
+    "urlPath": "/budget/check",
+    "headers": {
+      "X-Correlation-Id": {
+        "matches": "[A-Za-z0-9_.-]{1,64}"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.purchaseId",
+          "matches": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 204
+  }
+}
