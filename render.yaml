@@ -4,6 +4,7 @@ services:
     name: purchase-tracker
     runtime: docker
     plan: free
+    region: frankfurt
     branch: main
     dockerfilePath: ./Dockerfile
     autoDeployTrigger: "off"
@@ -14,14 +15,18 @@ services:
       - key: CSS_DB_URL
         sync: false
       - key: CSS_DB_USER
-        sync: false
+        fromDatabase:
+          name: purchase-tracker-db
+          property: user
       - key: CSS_DB_PASSWORD
-        sync: false
+        fromDatabase:
+          name: purchase-tracker-db
+          property: password
       - key: CSS_JWT_SECRET
         generateValue: true
       - key: CSS_REQUESTER_PASSWORD
-        sync: false
+        generateValue: true
       - key: CSS_APPROVER_PASSWORD
-        sync: false
+        generateValue: true
       - key: APP_DOWNSTREAM_BASEURL
         sync: false

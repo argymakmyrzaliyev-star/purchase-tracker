@@ -114,10 +114,10 @@ Open the page at `/` and the API contract at `/swagger-ui.html`.
 ## Public deployment
 
 - Public frontend and API origin — **pending team deployment**
-- PostgreSQL creation date — **pending actual database date**
+- PostgreSQL creation date — **2026-12-12** (Render PostgreSQL 16, Frankfurt, Free). The free database expires on 2027-01-11.
 - Public health and freeze — **pending successful verification**
 
-The public target is one Docker web service on Render and one managed PostgreSQL database. Reuse existing team resources. The optional render.yaml describes the web service only. Set the branch to main, disable host auto-deploys and set the health check path to /actuator/health. Keep the host-provided PORT. The app binds to it with an 8080 fallback.
+The public target is one Docker web service on Render and one managed PostgreSQL database. Reuse existing team resources. The render.yaml file defines the free Frankfurt web service and references the existing purchase-tracker-db instance for the database username and password. Render generates the signing key and two login passwords. Supply the internal JDBC URL and the approved budget API base URL when applying the configuration. Keep all credential values in Render. Set the branch to main, disable host auto-deploys and set the health check path to /actuator/health. Keep the host-provided PORT. The app binds to it with an 8080 fallback.
 
 | Render setting | Source |
 | --- | --- |
