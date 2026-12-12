@@ -1,0 +1,27 @@
+# Optional for a new team installation only. Reuse any existing service and database.
+services:
+  - type: web
+    name: purchase-tracker
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: "off"
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: CSS_DB_URL
+        sync: false
+      - key: CSS_DB_USER
+        sync: false
+      - key: CSS_DB_PASSWORD
+        sync: false
+      - key: CSS_JWT_SECRET
+        generateValue: true
+      - key: CSS_REQUESTER_PASSWORD
+        sync: false
+      - key: CSS_APPROVER_PASSWORD
+        sync: false
+      - key: APP_DOWNSTREAM_BASEURL
+        sync: false

@@ -9,7 +9,7 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - purchase_pgdata:/var/lib/postgresql/data
-      - ./src/main/resources/db:/lab:ro
+      - ./app/src/main/resources/db:/lab:ro
       - ./scripts:/demo:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U css -d css"]

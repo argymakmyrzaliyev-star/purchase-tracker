@@ -6,6 +6,8 @@ set -euo pipefail
 : "${CSS_DB_PASSWORD:?Set CSS_DB_PASSWORD}"
 : "${CSS_JWT_SECRET:?Set CSS_JWT_SECRET}"
 : "${APP_DOWNSTREAM_BASEURL:?Set APP_DOWNSTREAM_BASEURL}"
+: "${CSS_REQUESTER_PASSWORD:?Set CSS_REQUESTER_PASSWORD}"
+: "${CSS_APPROVER_PASSWORD:?Set CSS_APPROVER_PASSWORD}"
 bind_address=0.0.0.0
 network=(-p 127.0.0.1:8080:8080 --add-host host.docker.internal:host-gateway)
 if [[ "${1:-}" == --host-network ]]; then
@@ -18,8 +20,12 @@ docker run -d --name purchase-tracker-smoke "${network[@]}" \
   --security-opt no-new-privileges:true --pids-limit 128 \
   -e SPRING_PROFILES_ACTIVE=prod -e "SERVER_ADDRESS=$bind_address" \
   -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET \
-  -e APP_DOWNSTREAM_BASEURL purchase-tracker:local >/dev/null
+  -e CSS_REQUESTER_PASSWORD -e CSS_APPROVER_PASSWORD -e APP_DOWNSTREAM_BASEURL purchase-tracker:local >/dev/null
 [[ "$(docker inspect --format '{{.Config.User}}' purchase-tracker-smoke)" == app ]]
+if [[ "${EXERCISE_DISPOSABLE_DB:-}" == "true" ]]; then
+  python3 scripts/check-prod.py --exercise-local
+  exit 0
+fi
 python3 - <<'PYTHON'
 import json,time,urllib.request,urllib.error
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
