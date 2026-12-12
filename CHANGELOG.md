@@ -1,6 +1,9 @@
 ## Rating 2
 
-### Unreleased
+### 2026-12-12 · Public rehearsal and feature freeze
+
+- Render deployed d0b637b from PR 7 with PostgreSQL 16 and Flyway V1. The login page and health UP were verified. Public role checks remain pending.
+- Fixed a failing deployment assertion that rejected healthy responses containing optional liveness and readiness groups. The probe still requires HTTP 200 and status UP.
 
 - Responsive sign-in and request screens distinguish dev and prod accounts, show the selected purchase and let the operator copy its UUID.
 - Windows users can start the prod rehearsal and verify both modules through Docker Desktop without installing Maven.
@@ -12,7 +15,7 @@
 - Configuration retains dev and prod, health and info, and the host PORT. Info includes the deployed Git revision.
 - Integration requires a successful budget check. Timeouts and rejected requests leave the draft unchanged. The same correlation ID reaches the client, provider and logs.
 - Delivery includes a multi-stage Dockerfile, CI verification with temporary PostgreSQL and WireMock, and Render deployment for a verified main push.
-- Freeze pending public health 200 UP. After that point, allow fixes for failing tests or missing startup variables and updates to README, diagram and CHANGELOG only. No new endpoint, table or role.
+- Feature freeze is active. Allow fixes for failing tests or missing startup variables and updates to README, diagram and CHANGELOG only. No new endpoint, table or role.
 
 ### Earlier Lab 6 work
 

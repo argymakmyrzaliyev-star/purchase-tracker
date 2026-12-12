@@ -113,9 +113,9 @@ Open the page at `/` and the API contract at `/swagger-ui.html`.
 
 ## Public deployment
 
-- Public frontend and API origin — **pending team deployment**
+- Public frontend and API origin — [Purchase Tracker](https://purchase-tracker-ino5.onrender.com/)
 - PostgreSQL creation date — **2026-12-12** (Render PostgreSQL 16, Frankfurt, Free). The free database expires on 2027-01-11.
-- Public health and freeze — **pending successful verification**
+- Public health and freeze — **2026-12-12**, [health](https://purchase-tracker-ino5.onrender.com/actuator/health) returned UP on revision d0b637b. The public login page loaded. The five hidden Actuator routes returned NOT_FOUND.
 
 The public target is one Docker web service on Render and one managed PostgreSQL database. Reuse existing team resources. The render.yaml file defines the free Frankfurt web service and references the existing purchase-tracker-db instance for the database username and password. Render generates the signing key and two login passwords. Supply the internal JDBC URL and the approved budget API base URL when applying the configuration. Keep all credential values in Render. The rehearsal uses the PR 7 branch and HTTPBingo with synthetic data only. After review and merge, switch the existing service and Blueprint to main, disable host auto-deploys and set the health check path to /actuator/health. Keep the host-provided PORT. The app binds to it with an 8080 fallback.
 
@@ -130,6 +130,6 @@ The public target is one Docker web service on Render and one managed PostgreSQL
 
 GitHub Actions runs verify on each push and PR. Linux uses Temurin 21 and PostgreSQL 16, builds the image and exercises both prod roles with a temporary WireMock fixture. Windows checks encrypted demo credentials. Deploy runs only for a successful push to main. Set the repository secret RENDER_DEPLOY_HOOK_URL and repository variable PUBLIC_APP_URL (the HTTPS origin). The hook requests the verified SHA. Public probes wait for health, matching revision, hidden routes and the frontend. They do not submit credentials or create public purchases.
 
-Record the actual origin and database date above. Check both roles on that origin. After public health succeeds, limit changes to the permitted fixes and documentation in CHANGELOG.md. Keep Jira references, review and history in the original team repository.
+For rehearsal, HTTPBingo echoes POST /anything/budget/check. A successful response simulates approval without evaluating a real budget. Use synthetic purchases only. On the public site create a draft as buyer, copy its UUID and verify that approval returns 403. Read the same draft, sign out, then use manager to approve it and verify APPROVED on read. After public health succeeds, limit changes to the permitted fixes and documentation in CHANGELOG.md. Keep Jira references, review and history in the original team repository.
 
 [Render deploy hooks](https://render.com/docs/deploy-hooks) · [Blueprint settings](https://render.com/docs/blueprint-spec)

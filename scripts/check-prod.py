@@ -50,7 +50,7 @@ def call(path, status=200, payload=None, token=None, html=False):
 deadline = time.monotonic() + (140 if local else 900)
 while time.monotonic() < deadline:
     try:
-        assert call("/actuator/health") == {"status": "UP"}
+        assert call("/actuator/health").get("status") == "UP"
         if revision:
             assert call("/actuator/info")["app"]["revision"] == revision
         break
